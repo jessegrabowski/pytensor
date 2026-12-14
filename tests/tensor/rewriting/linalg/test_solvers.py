@@ -1281,3 +1281,34 @@ def test_vector_quadratic_form_length_one():
         [A_raw, b], [quad], include=["canonicalize", "stabilize", "specialize"]
     )
     result.assert_eval(np.array([[2.5]]), np.array([3.0]))
+
+
+def test_lstsq_of_full_rank_to_solve():
+    A = pt.matrix("A", shape=(3, 3))
+    unknown = pt.matrix("unknown", shape=(3, 3))
+    dynamic = pt.matrix("dynamic")
+    b, c = pt.vectors("b", "c")
+    full_rank = assume(A, rank=True)
+    outputs = [
+        pt.linalg.lstsq(full_rank, b, -1.0)[0],
+        pt.linalg.lstsq(full_rank, c, -1.0)[2],
+        pt.linalg.lstsq(unknown, b, -1.0)[0],
+        pt.linalg.lstsq(assume(dynamic, rank=True), b, -1.0)[0],
+    ]
+    result = RewriteTester([A, unknown, dynamic, b, c], outputs)
+    result.assert_graph(
+        solve(A, b, b_ndim=1),
+        pt.linalg.lstsq(A, c, -1.0)[2],
+        pt.linalg.lstsq(unknown, b, -1.0)[0],
+        pt.linalg.lstsq(dynamic, b, -1.0)[0],
+    )
+
+    rng = np.random.default_rng(0)
+    well_conditioned = np.eye(3) + 0.1 * rng.normal(size=(3, 3))
+    result.assert_eval(
+        well_conditioned,
+        well_conditioned,
+        well_conditioned,
+        rng.normal(size=3),
+        rng.normal(size=3),
+    )

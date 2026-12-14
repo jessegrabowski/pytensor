@@ -1,7 +1,7 @@
 from collections.abc import Container
 
 from pytensor import tensor as pt
-from pytensor.assumptions import DIAGONAL, ORTHOGONAL, SYMMETRIC, check_assumption
+from pytensor.assumptions import DIAGONAL, ORTHOGONAL, RANK, SYMMETRIC, check_assumption
 from pytensor.compile import optdb
 from pytensor.graph import Constant, graph_inputs
 from pytensor.graph.fg import FunctionGraph
@@ -29,6 +29,7 @@ from pytensor.tensor.linalg.solvers.linear_control import (
     SolveSylvester,
     solve_discrete_lyapunov,
 )
+from pytensor.tensor.linalg.solvers.lstsq import Lstsq
 from pytensor.tensor.linalg.solvers.psd import CholeskySolve, cho_solve
 from pytensor.tensor.linalg.solvers.triangular import SolveTriangular, solve_triangular
 from pytensor.tensor.linalg.solvers.tridiagonal import (
@@ -574,6 +575,24 @@ def orthogonal_solve_to_transpose_matmul(fgraph, node):
     old_out = node.outputs[0]
     copy_stack_trace(old_out, new_out)
     return [new_out]
+
+
+@register_canonicalize
+@register_stabilize
+@node_rewriter([Lstsq])
+def lstsq_of_full_rank_to_solve(fgraph, node):
+    """lstsq(A, b) -> solve(A, b) when A is statically square and has full rank, and
+    only the solution is used."""
+    A, b, _ = node.inputs
+    solution, *diagnostics = node.outputs
+    if any(fgraph.clients[out] for out in diagnostics):
+        return None
+    rows, cols = A.type.shape
+    if rows is None or rows != cols or not check_assumption(fgraph, A, RANK):
+        return None
+    new_solution = solve(A, b, b_ndim=b.type.ndim).astype(solution.type.dtype)
+    copy_stack_trace(solution, new_solution)
+    return {solution: new_solution}
 
 
 @register_canonicalize

@@ -20,7 +20,7 @@ from pytensor.tensor.linalg.solvers.general import solve
 from pytensor.tensor.type import dmatrix, matrix, vector
 from tests import unittest_tools as utt
 from tests.test_rop import break_op
-from tests.unittest_tools import assert_equal_computations
+from tests.unittest_tools import RewriteTester, assert_equal_computations
 
 
 def test_matrix_inverse_pushforward_pullback():
@@ -306,3 +306,26 @@ def test_inv_of_orthogonal_to_transpose(dtype):
     rewritten = rewrite_graph(out, include=rewrites)
     expected = rewrite_graph(x_orth.conj().mT, include=rewrites)
     assert_equal_computations([rewritten], [expected])
+
+
+def test_pinv_of_full_rank_to_inv():
+    x = pt.matrix("x", shape=(3, 3))
+    tall = pt.matrix("tall", shape=(4, 3))
+    unknown = pt.matrix("unknown", shape=(3, 3))
+    dynamic = pt.matrix("dynamic")
+    outputs = [
+        pinv(assume(x, rank=True)),
+        pinv(assume(tall, rank=True)),
+        pinv(unknown),
+        pinv(assume(dynamic, rank=True)),
+    ]
+    result = RewriteTester([x, tall, unknown, dynamic], outputs)
+    result.assert_graph(inv(x), pinv(tall), pinv(unknown), pinv(dynamic))
+
+    rng = np.random.default_rng(0)
+    result.assert_eval(
+        np.eye(3) + 0.1 * rng.normal(size=(3, 3)),
+        rng.normal(size=(4, 3)),
+        rng.normal(size=(3, 3)),
+        rng.normal(size=(3, 3)),
+    )

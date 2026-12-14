@@ -1,5 +1,5 @@
 from pytensor import tensor as pt
-from pytensor.assumptions import DIAGONAL, ORTHOGONAL, check_assumption
+from pytensor.assumptions import DIAGONAL, ORTHOGONAL, RANK, check_assumption
 from pytensor.graph import Apply, FunctionGraph
 from pytensor.graph.rewriting.basic import (
     node_rewriter,
@@ -10,7 +10,7 @@ from pytensor.tensor.blockwise import Blockwise
 from pytensor.tensor.elemwise import DimShuffle
 from pytensor.tensor.linalg.constructors import BlockDiagonal, block_diag
 from pytensor.tensor.linalg.decomposition.cholesky import Cholesky
-from pytensor.tensor.linalg.inverse import MatrixInverse, MatrixPinv
+from pytensor.tensor.linalg.inverse import MatrixInverse, MatrixPinv, inv
 from pytensor.tensor.linalg.products import KroneckerProduct, kron
 from pytensor.tensor.linalg.solvers.general import solve
 from pytensor.tensor.math import Dot
@@ -128,6 +128,19 @@ def inv_of_diag_to_diag_reciprocal(fgraph, node):
 
     diag_vals = pt.diagonal(inp, axis1=-2, axis2=-1)
     return [alloc_diag(1 / diag_vals, axis1=-2, axis2=-1)]
+
+
+@register_canonicalize
+@register_stabilize
+@node_rewriter([blockwise_of(MatrixPinv)])
+def pinv_of_full_rank_to_inv(fgraph, node):
+    """pinv(A) -> inv(A) when A is statically square and has full rank."""
+    [A] = node.inputs
+    rows, cols = A.type.shape[-2:]
+    if rows is None or rows != cols or not check_assumption(fgraph, A, RANK):
+        return None
+    [out] = node.outputs
+    return [inv(A).astype(out.type.dtype)]
 
 
 @register_specialize
