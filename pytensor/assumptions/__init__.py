@@ -8,6 +8,7 @@ import pytensor.assumptions.dimshuffle
 import pytensor.assumptions.orthogonal
 import pytensor.assumptions.permutation
 import pytensor.assumptions.positive_definite
+import pytensor.assumptions.rank
 import pytensor.assumptions.reshape
 import pytensor.assumptions.selection
 import pytensor.assumptions.shape
@@ -27,6 +28,7 @@ from pytensor.assumptions.core import (
     ORTHOGONAL,
     PERMUTATION,
     POSITIVE_DEFINITE,
+    RANK,
     SELECTION,
     SYMMETRIC,
     TRIDIAGONAL,
@@ -37,6 +39,7 @@ from pytensor.assumptions.core import (
     AssumptionKey,
     ConflictingAssumptionsError,
     FactState,
+    RankFact,
     check_assumption,
     get_assumption_value,
     implication_holds,

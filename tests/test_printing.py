@@ -354,7 +354,7 @@ def test_debugprint_assumptions():
     debugprint(out, file=s, print_assumptions=True)
     reference = dedent(
         r"""
-        Blockwise{MatrixInverse, (m,m)->(m,m)} [id A] a={diag}
+        Blockwise{MatrixInverse, (m,m)->(m,m)} [id A] a={diag, rank=full}
          └─ SpecifyAssumptions{diagonal} [id B] a={diag}
             └─ x [id C]
         """

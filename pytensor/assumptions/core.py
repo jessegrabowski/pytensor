@@ -1,6 +1,8 @@
+import math
+import operator
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import IntFlag, auto
 from typing import Any, ClassVar, Literal
 
@@ -112,7 +114,7 @@ class AssumptionKey:
         import math
 
 
-        class RankBound(AssumptionKey):
+        class BandwidthBound(AssumptionKey):
             value_type = float
             unknown = math.inf
 
@@ -123,7 +125,7 @@ class AssumptionKey:
                 return False
 
 
-        RANK = RankBound("rank")
+        BANDWIDTH = BandwidthBound("bandwidth")
     """
 
     name: str
@@ -524,6 +526,107 @@ class OrthogonalKey(AssumptionKey):
         return ", ".join(tokens)
 
 
+@dataclass(frozen=True)
+class RankFact:
+    """Proven bounds ``lower <= rank <= upper`` on every matrix in a batch.
+
+    ``full`` records that the rank equals the smaller matrix dimension, which a
+    dynamic shape cannot state as a number. The bounds hold in exact arithmetic. A
+    computed matrix can be numerically deficient while ``full`` holds, and of higher
+    numerical rank than ``upper`` after rounding.
+    """
+
+    lower: int = 0
+    upper: int | float = math.inf
+    full: bool = False
+
+
+def rank_bounded_by_shape(var: Variable, fact: RankFact) -> RankFact:
+    """Return *fact* tightened by the static sizes of *var*'s trailing two axes."""
+    if var.type.ndim < 2:
+        return fact
+    known = [size for size in var.type.shape[-2:] if size is not None]
+    if not known:
+        return fact
+    upper = min(fact.upper, *known)
+    if len(known) < 2:
+        return replace(fact, upper=upper)
+    smaller = min(known)
+    lower = max(fact.lower, smaller) if fact.full else fact.lower
+    return RankFact(lower=lower, upper=upper, full=fact.full or lower >= smaller)
+
+
+class RankKey(AssumptionKey):
+    """Key whose value is a :class:`RankFact` bounding a matrix's rank.
+
+    Join intersects the bounds and keeps ``full`` from either side, and bounds that
+    cross are a conflict. The property holds when the rank is full, which makes a
+    matrix nonsingular only when it is also square. A static shape caps ``upper`` of
+    a known fact and turns ``full`` into a numeric ``lower``. No value refutes full
+    rank without the shape, so the key is not refutable.
+    """
+
+    value_type = RankFact
+    unknown = RankFact()
+    true_value = RankFact(full=True)
+    false_value = None
+    refutable = False
+
+    def join(self, left: RankFact, right: RankFact) -> RankFact:
+        return RankFact(
+            lower=max(left.lower, right.lower),
+            upper=min(left.upper, right.upper),
+            full=left.full or right.full,
+        )
+
+    def is_conflict(self, value: RankFact) -> bool:
+        return value.lower > value.upper
+
+    def is_true(self, value: RankFact) -> bool:
+        return value.full
+
+    def refine(self, var: Variable, value: RankFact) -> RankFact:
+        if value == self.unknown:
+            return value
+        return rank_bounded_by_shape(var, value)
+
+    def coerce(self, value: Any) -> RankFact:
+        """Return *value* as a :class:`RankFact`.
+
+        ``True`` and ``FactState.TRUE`` mean full rank, an int is the exact rank,
+        and a ``(lower, upper)`` pair bounds it, with ``None`` leaving a side open.
+        """
+        if isinstance(value, RankFact):
+            return value
+        if value is True or value is FactState.TRUE:
+            return self.true_value
+        if value is False or value is FactState.FALSE:
+            raise ValueError(
+                f"Assumption {self.name!r} cannot be declared False. Declare an "
+                f"upper bound instead, such as {self.name}=(None, k)."
+            )
+        if isinstance(value, tuple):
+            lower, upper = value
+            lower = 0 if lower is None else operator.index(lower)
+            upper = math.inf if upper is None else operator.index(upper)
+        else:
+            lower = upper = operator.index(value)
+        if not 0 <= lower <= upper:
+            raise ValueError(f"Invalid rank bounds ({lower}, {upper}).")
+        return RankFact(lower=lower, upper=upper)
+
+    def format_fact(self, label: str, value: RankFact) -> str:
+        if value.full:
+            return f"{label}=full"
+        if value.lower == value.upper:
+            return f"{label}={value.lower}"
+        if value.upper == math.inf:
+            return f"{label}>={value.lower}"
+        if value.lower == 0:
+            return f"{label}<={value.upper}"
+        return f"{label}={value.lower}..{value.upper}"
+
+
 # The canonical structural-property keys
 DIAGONAL = AssumptionKey("diagonal", short_name="diag")
 LOWER_TRIANGULAR = AssumptionKey("lower_triangular", short_name="tril")
@@ -536,6 +639,7 @@ SELECTION = AssumptionKey("selection", short_name="sel")
 PERMUTATION = AssumptionKey("permutation", short_name="perm")
 UNIQUE_INDICES = AssumptionKey("unique_indices", short_name="uniq")
 UNIT_MAGNITUDE = AssumptionKey("unit_magnitude", short_name="unit")
+RANK = RankKey("rank")
 
 MATRIX_KEYS = (
     DIAGONAL,
@@ -547,6 +651,7 @@ MATRIX_KEYS = (
     ORTHOGONAL,
     SELECTION,
     PERMUTATION,
+    RANK,
 )
 
 # Live view rather than a tuple: a key registered by a downstream library shows up here
@@ -559,6 +664,8 @@ register_implies(DIAGONAL, LOWER_TRIANGULAR, UPPER_TRIANGULAR, SYMMETRIC, TRIDIA
 # A complex positive definite matrix is Hermitian, which is not symmetric
 register_implies(POSITIVE_DEFINITE, SYMMETRIC, real_only=True)
 register_implies(PERMUTATION, SELECTION, ORTHOGONAL)
+register_implies(POSITIVE_DEFINITE, RANK)
+register_implies(ORTHOGONAL, RANK)
 
 
 def register_assumption(

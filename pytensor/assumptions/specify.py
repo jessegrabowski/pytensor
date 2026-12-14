@@ -95,6 +95,7 @@ def assume(
     unique_indices: bool | None = None,
     tridiagonal: bool | None = None,
     unit_magnitude: bool | None = None,
+    rank: bool | int | tuple[int | None, int | None] | None = None,
     **assumptions: Any,
 ):
     """Attach structural assumptions to a symbolic tensor.
@@ -136,6 +137,10 @@ def assume(
         Assert that *x* is (or is not) tridiagonal.
     unit_magnitude : bool, optional
         Assert that every element of *x* has absolute value one.
+    rank : bool, int or tuple of (int or None, int or None), optional
+        Assert the rank of every matrix in *x*: ``True`` for full rank, an int for
+        the exact rank, or a ``(lower, upper)`` pair of bounds with ``None`` leaving a
+        side open.
     **assumptions : bool or value, optional
         Assumptions registered by downstream libraries, passed by key name, e.g.
         ``time_varying=True``. A key that carries a value takes it in the form its
@@ -171,6 +176,7 @@ def assume(
         "unique_indices": unique_indices,
         "tridiagonal": tridiagonal,
         "unit_magnitude": unit_magnitude,
+        "rank": rank,
     }
 
     unknown = [name for name in assumptions if name not in KEY_REGISTRY]

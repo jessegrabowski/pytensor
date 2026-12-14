@@ -50,13 +50,21 @@ Properties
 
 Each property is an :class:`AssumptionKey`. The built-in keys are
 ``DIAGONAL``, ``LOWER_TRIANGULAR``, ``UPPER_TRIANGULAR``, ``SYMMETRIC``,
-``POSITIVE_DEFINITE``, ``ORTHOGONAL``, ``SELECTION``, ``PERMUTATION``, and
-``UNIQUE_INDICES``. ``MATRIX_KEYS`` holds the eight that describe a matrix;
+``POSITIVE_DEFINITE``, ``ORTHOGONAL``, ``SELECTION``, ``PERMUTATION``, ``RANK``,
+and ``UNIQUE_INDICES``. ``MATRIX_KEYS`` holds the ones that describe a matrix;
 ``ALL_KEYS`` is a live view of every registered key, including those added by
 downstream libraries.
 
 .. autoclass:: pytensor.assumptions.AssumptionKey
    :members: assume, holds
+
+``RANK`` carries a :class:`RankFact` instead of a :class:`FactState`. Declare it
+with ``assume(x, rank=...)``: ``True`` for full rank, an int for the exact rank,
+or a ``(lower, upper)`` pair of bounds with ``None`` leaving a side open.
+``RANK.holds(x)`` reports full rank, which makes ``x`` nonsingular only when it is
+also square.
+
+.. autoclass:: pytensor.assumptions.RankFact
 
 Defining a new property
 =======================
