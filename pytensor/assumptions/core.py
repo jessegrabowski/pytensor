@@ -103,7 +103,9 @@ class AssumptionKey:
     :meth:`format_fact` prints a value. :meth:`is_true` and :meth:`is_false` say which
     values prove or refute the property, for :meth:`holds` and for
     :func:`register_implies`, whose implications assign ``true_value`` and
-    ``false_value``. :meth:`refine` strengthens a value from the variable it describes.
+    ``false_value``. A key with no value that refutes the property sets ``refutable``
+    False and ``false_value`` None, and inference then never computes it to refute a
+    stronger key. :meth:`refine` strengthens a value from the variable it describes.
 
     .. code-block:: python
 
@@ -131,6 +133,7 @@ class AssumptionKey:
     unknown: ClassVar[Any] = FactState.UNKNOWN
     true_value: ClassVar[Any] = FactState.TRUE
     false_value: ClassVar[Any] = FactState.FALSE
+    refutable: ClassVar[bool] = True
 
     def join(self, left: Any, right: Any) -> Any:
         """Combine two pieces of evidence about the same variable."""
@@ -727,7 +730,8 @@ class AssumptionFeature(Feature):
         the clients of ``var`` what they promise about it.
         Then walks the ``IMPLIES`` graph in both directions:
           - Forward: a stronger key being TRUE makes this (weaker) key TRUE.
-          - Contrapositive: a weaker key being FALSE makes this (stronger) key FALSE.
+          - Contrapositive: a refutable weaker key being FALSE makes this (stronger)
+            key FALSE.
 
         Raise :class:`ConflictingAssumptionsError` if the type, owner, or constant
         rules produce a conflict for *key*.
@@ -797,8 +801,10 @@ class AssumptionFeature(Feature):
 
             if state == unknown:
                 for weaker in IMPLIES.get(key, ()):
-                    if implication_holds(v, key, weaker) and weaker.is_false(
-                        self.get(v, weaker)
+                    if (
+                        weaker.refutable
+                        and implication_holds(v, key, weaker)
+                        and weaker.is_false(self.get(v, weaker))
                     ):
                         state = key.false_value
                         break
