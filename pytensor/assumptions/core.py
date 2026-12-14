@@ -729,7 +729,9 @@ class AssumptionFeature(Feature):
         declaration that contradicts the type raises. When those say nothing, asks
         the clients of ``var`` what they promise about it.
         Then walks the ``IMPLIES`` graph in both directions:
-          - Forward: a stronger key being TRUE makes this (weaker) key TRUE.
+          - Forward: a stronger key being TRUE joins this (weaker) key's
+            ``true_value`` into any value that is not yet true, false, or a conflict,
+            such as a partial bound.
           - Contrapositive: a refutable weaker key being FALSE makes this (stronger)
             key FALSE.
 
@@ -789,14 +791,16 @@ class AssumptionFeature(Feature):
                     if state != unknown:
                         break
 
-            if state == unknown:
+            if not (
+                key.is_true(state) or key.is_false(state) or key.is_conflict(state)
+            ):
                 for stronger, weaker_list in IMPLIES.items():
                     if (
                         key in weaker_list
                         and implication_holds(v, stronger, key)
                         and stronger.is_true(self.get(v, stronger))
                     ):
-                        state = key.true_value
+                        state = key.join(state, key.true_value)
                         break
 
             if state == unknown:
